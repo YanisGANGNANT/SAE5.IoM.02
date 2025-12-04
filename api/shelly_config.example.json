@@ -1,0 +1,20 @@
+{
+    "mqtt": {
+        "host": "192.168.1.2",
+        "port": 1883,
+        "username": "admin",
+        "password": "votre_mot_de_passe_mqtt",
+        "topic_prefix": "test"
+    },
+    "device": {
+        "id": "shellypro4pm-VOTRE_ID",
+        "ip": "192.168.1.XXX",
+        "name": "Shelly Pro 4PM",
+        "switches": {
+            "0": {"name": "Switch 0", "description": "Prise 1"},
+            "1": {"name": "Switch 1", "description": "Prise 2"},
+            "2": {"name": "Switch 2", "description": "Prise 3"},
+            "3": {"name": "Switch 3", "description": "Prise 4"}
+        }
+    }
+}

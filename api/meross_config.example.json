@@ -1,0 +1,15 @@
+{
+    "email": "votre_email@example.com",
+    "password": "votre_mot_de_passe",
+    "api_base_url": "https://iotx-eu.meross.com",
+    "plugs": {
+        "meross_1": {
+            "name": "Smart Plug 1",
+            "uuid": "VOTRE_UUID_MEROSS_1"
+        },
+        "meross_2": {
+            "name": "Smart Plug 2",
+            "uuid": "VOTRE_UUID_MEROSS_2"
+        }
+    }
+}

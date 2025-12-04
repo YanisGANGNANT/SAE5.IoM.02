@@ -1,0 +1,76 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+venv/
+ENV/
+env/
+.env
+*.egg-info/
+dist/
+build/
+
+# Logs
+*.log
+logs/
+data_collector.log
+cron.log
+api.log
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Backups
+*.backup
+*.bak
+*.backup_*
+
+# Temporary files
+/tmp/
+*.tmp
+
+# SSL certificates (ne pas commiter les vrais certificats)
+ssl/
+*.pem
+*.key
+*.crt
+*.csr
+
+# Node modules (si utilisé)
+node_modules/
+
+# Secrets (créer un fichier .env.example à la place)
+.env
+secrets/
+*_config.json.local
+
+# Config files avec identifiants réels (utiliser les .example.json)
+api/meross_config.json
+api/shelly_config.json
+
+# Cache
+.cache/
+*.cache
+
+# Coverage
+.coverage
+htmlcov/
+
+# Documentation générée
+docs/_build/
+
+# Archives
+*.zip
+*.tar.gz
+*.rar

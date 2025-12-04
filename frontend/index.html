@@ -1,0 +1,1277 @@
+<!DOCTYPE html>
+<html lang="fr">
+        <head>
+                <meta charset="utf-8" />
+                <meta name="viewport" content="width=device-width, initial-scale=1" />
+                <title>FreeSun - Cartographie énergétique</title>
+                <link rel="stylesheet" href="style.css" />
+                <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+                <script>
+                        // Vérification d'authentification immédiate
+                        (async function() {
+                                try {
+                                        const res = await fetch('/api/auth/check', { credentials: 'include' });
+                                        const data = await res.json();
+                                        if (!data.authenticated) {
+                                                window.location.href = '/api/auth/login-page';
+                                        } else {
+                                                // Stocker les infos utilisateur
+                                                window.currentUser = data.user;
+                                        }
+                                } catch (e) {
+                                        console.error('Erreur vérification auth:', e);
+                                        window.location.href = '/api/auth/login-page';
+                                }
+                        })();
+                </script>
+                <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" defer></script>
+                <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js" defer></script>
+                <script src="https://unpkg.com/mqtt/dist/mqtt.min.js" defer></script>
+                <script src="main.js" type="module" defer></script>
+                <style>
+                        .panel-redistribution .panel-header {
+                                gap: 1rem;
+                        }
+
+                        .redistribution-controls {
+                                display: flex;
+                                flex-wrap: wrap;
+                                align-items: center;
+                                gap: 1rem;
+                                margin-top: 0.75rem;
+                                padding: 1rem 1.1rem;
+                                border-radius: 14px;
+                                background: linear-gradient(145deg, rgba(27, 38, 62, 0.85), rgba(12, 18, 30, 0.9));
+                                border: 1px solid rgba(147, 180, 255, 0.16);
+                                box-shadow: 0 18px 40px rgba(5, 12, 28, 0.45);
+                        }
+
+                        .redistribution-toggle {
+                                appearance: none;
+                                border: none;
+                                border-radius: 999px;
+                                padding: 0.7rem 1.6rem;
+                                display: inline-flex;
+                                align-items: center;
+                                justify-content: center;
+                                gap: 0.45rem;
+                                font-weight: 700;
+                                letter-spacing: 0.01em;
+                                cursor: pointer;
+                                color: #041016;
+                                background: linear-gradient(135deg, #3cf4b7 0%, #23c5f6 100%);
+                                box-shadow: 0 18px 40px rgba(35, 168, 214, 0.32);
+                                transition: transform 0.2s ease, box-shadow 0.2s ease, opacity 0.2s ease;
+                        }
+
+                        .redistribution-toggle:hover {
+                                transform: translateY(-2px);
+                                box-shadow: 0 24px 58px rgba(35, 168, 214, 0.38);
+                        }
+
+                        .redistribution-toggle.enabled {
+                                background: linear-gradient(135deg, #ffb06b, #ff7e4d);
+                                color: #0b1a1f;
+                                box-shadow: 0 20px 48px rgba(255, 145, 96, 0.35);
+                        }
+
+                        .redistribution-toggle:focus-visible {
+                                outline: 2px solid #56cfe1;
+                                outline-offset: 3px;
+                        }
+
+                        .redistribution-toggle:active {
+                                transform: translateY(1px);
+                                opacity: 0.92;
+                        }
+
+                        .redistribution-status {
+                                font-size: 0.95rem;
+                                color: rgba(189, 205, 233, 0.88);
+                                display: inline-flex;
+                                align-items: center;
+                                gap: 0.5rem;
+                                padding: 0.4rem 0.7rem;
+                                border-radius: 999px;
+                                background: rgba(37, 50, 82, 0.55);
+                                border: 1px solid rgba(147, 180, 255, 0.16);
+                                box-shadow: 0 14px 30px rgba(5, 12, 28, 0.42);
+                        }
+
+                        .panel-redistribution .chart-grid {
+                                gap: 1.5rem;
+                        }
+
+                        .panel-redistribution .card h3 {
+                                margin-bottom: 0.6rem;
+                        }
+
+
+                        .redistribution-targets {
+                                display: flex;
+                                gap: 1rem;
+                                margin-top: 0.85rem;
+                                flex-wrap: wrap;
+                                padding: 0.85rem;
+                                border-radius: 14px;
+                                background: linear-gradient(150deg, rgba(24, 34, 56, 0.8), rgba(12, 18, 30, 0.85));
+                                border: 1px solid rgba(147, 180, 255, 0.14);
+                        }
+                        .target-toggle {
+                                display: flex;
+                                align-items: center;
+                                gap: 0.6rem;
+                                cursor: pointer;
+                                padding: 0.6rem 1.1rem;
+                                background: linear-gradient(150deg, rgba(24, 34, 56, 0.9), rgba(9, 14, 24, 0.92));
+                                border-radius: 0.75rem;
+                                border: 1px solid rgba(147, 180, 255, 0.18);
+                                box-shadow: 0 14px 32px rgba(4, 10, 24, 0.45);
+                                transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+                        }
+                        .target-toggle:hover {
+                                border-color: rgba(127, 215, 255, 0.35);
+                                transform: translateY(-2px);
+                                box-shadow: 0 20px 46px rgba(5, 12, 28, 0.55);
+                        }
+                        .target-toggle input[type="checkbox"] {
+                                width: 1.1rem;
+                                height: 1.1rem;
+                                accent-color: #3cf4b7;
+                                border: 1px solid rgba(147, 180, 255, 0.25);
+                        }
+                        .target-toggle input[type="checkbox"]:not(:checked) + .target-label {
+                                opacity: 0.5;
+                                text-decoration: line-through;
+                                text-decoration-style: dotted;
+                        }
+                        .target-label {
+                                color: rgba(230, 240, 255, 0.92);
+                                font-weight: 600;
+                                letter-spacing: 0.01em;
+                        }
+                        .redistribution-stats {
+                                display: grid;
+                                grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+                                gap: 1.1rem;
+                                padding: 1.2rem;
+                                border-radius: 16px;
+                                background: linear-gradient(150deg, rgba(20, 31, 49, 0.85), rgba(11, 17, 28, 0.9));
+                                border: 1px solid rgba(147, 180, 255, 0.14);
+                                box-shadow: 0 20px 48px rgba(5, 12, 28, 0.46);
+                        }
+                        .stat-card {
+                                position: relative;
+                                background: linear-gradient(150deg, rgba(24, 34, 56, 0.88), rgba(9, 14, 24, 0.92));
+                                border-radius: 1rem;
+                                padding: 1.1rem 1.2rem;
+                                border: 1px solid rgba(147, 180, 255, 0.16);
+                                box-shadow: 0 18px 42px rgba(5, 12, 28, 0.45);
+                                overflow: hidden;
+                        }
+                        .stat-card::before {
+                                content: "";
+                                position: absolute;
+                                inset: 0;
+                                border-radius: inherit;
+                                background: radial-gradient(circle at top left, rgba(127, 215, 255, 0.1), transparent 55%);
+                                opacity: 0.8;
+                                pointer-events: none;
+                        }
+                        .stat-card > * {
+                                position: relative;
+                                z-index: 1;
+                        }
+                        .stat-card.gymnase { border-left: 3px solid #37e8a3; }
+                        .stat-card.pharmacie { border-left: 3px solid #ff7b6b; }
+                        .stat-card.banque { border-left: 3px solid #7fd7ff; }
+                        .stat-card h4 {
+                                margin: 0 0 0.85rem 0;
+                                font-size: 1.05rem;
+                                font-weight: 600;
+                                color: rgba(240, 244, 255, 0.94);
+                                letter-spacing: 0.01em;
+                        }
+                        .stat-values {
+                                display: flex;
+                                flex-direction: column;
+                                gap: 0.3rem;
+                                font-size: 0.92rem;
+                                color: rgba(190, 205, 233, 0.9);
+                        }
+                        .stat-values .prod { color: #37e8a3; }
+                        .stat-values .conso { color: #ff7b6b; }
+                        .stat-values .surplus { color: #f7b84c; }
+                        .stat-values .received { color: #7fd7ff; }
+                        .stat-values strong { font-weight: 600; }
+.panel-redistribution canvas {
+                                min-height: 280px;
+                        }
+
+                        /* ===== SECTION PILOTAGE AUTOMATIQUE ===== */
+                        .panel-auto-pilot {
+                                grid-column: 1 / -1;
+                                margin-bottom: 1rem;
+                        }
+                        .auto-pilot-content {
+                                display: flex;
+                                align-items: center;
+                                justify-content: space-between;
+                                flex-wrap: wrap;
+                                gap: 1.5rem;
+                                padding: 1rem 0;
+                        }
+                        .auto-pilot-switch {
+                                display: flex;
+                                align-items: center;
+                                gap: 1rem;
+                        }
+                        .mode-switch {
+                                position: relative;
+                                width: 120px;
+                                height: 40px;
+                                background: linear-gradient(135deg, #374151, #1f2937);
+                                border-radius: 20px;
+                                cursor: pointer;
+                                border: 2px solid #4b5563;
+                                transition: all 0.3s ease;
+                        }
+                        .mode-switch.active {
+                                background: linear-gradient(135deg, #059669, #047857);
+                                border-color: #10b981;
+                        }
+                        .mode-switch-slider {
+                                position: absolute;
+                                top: 4px;
+                                left: 4px;
+                                width: 28px;
+                                height: 28px;
+                                background: white;
+                                border-radius: 50%;
+                                transition: transform 0.3s ease;
+                                box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+                        }
+                        .mode-switch.active .mode-switch-slider {
+                                transform: translateX(80px);
+                        }
+                        .mode-switch-labels {
+                                display: flex;
+                                justify-content: space-between;
+                                padding: 0 10px;
+                                height: 100%;
+                                align-items: center;
+                                font-size: 0.7rem;
+                                font-weight: 600;
+                                text-transform: uppercase;
+                                color: #9ca3af;
+                        }
+                        .mode-switch.active .mode-switch-labels {
+                                color: rgba(255,255,255,0.8);
+                        }
+                        .auto-pilot-status {
+                                display: flex;
+                                align-items: center;
+                                gap: 0.5rem;
+                                font-size: 0.95rem;
+                        }
+                        .auto-pilot-status .status-dot {
+                                width: 10px;
+                                height: 10px;
+                                border-radius: 50%;
+                                background: #6b7280;
+                                transition: background 0.3s ease;
+                        }
+                        .auto-pilot-status .status-dot.active {
+                                background: #10b981;
+                                animation: pulse 2s infinite;
+                        }
+                        .auto-pilot-status.active .status-dot {
+                                background: #10b981;
+                                animation: pulse 2s infinite;
+                        }
+                        @keyframes pulse {
+                                0%, 100% { opacity: 1; }
+                                50% { opacity: 0.5; }
+                        }
+                        .auto-pilot-info {
+                                display: flex;
+                                gap: 2rem;
+                                flex-wrap: wrap;
+                        }
+                        .auto-pilot-stat {
+                                text-align: center;
+                        }
+                        .auto-pilot-stat .label {
+                                font-size: 0.75rem;
+                                color: #9ca3af;
+                                display: block;
+                        }
+                        .auto-pilot-stat .value {
+                                font-size: 1.1rem;
+                                font-weight: 600;
+                                color: #e5e7eb;
+                        }
+                        .auto-pilot-log {
+                                margin-top: 1rem;
+                                padding: 0.75rem;
+                                background: rgba(0,0,0,0.2);
+                                border-radius: 8px;
+                                max-height: 100px;
+                                overflow-y: auto;
+                                font-size: 0.8rem;
+                                color: #9ca3af;
+                        }
+                        .auto-pilot-log .log-entry {
+                                padding: 0.25rem 0;
+                                border-bottom: 1px solid rgba(255,255,255,0.05);
+                        }
+                        .auto-pilot-log .log-entry:last-child {
+                                border-bottom: none;
+                        }
+                        .auto-pilot-log .log-time {
+                                color: #6b7280;
+                                margin-right: 0.5rem;
+                        }
+                        .auto-pilot-log .log-action {
+                                color: #f59e0b;
+                        }
+                        
+                        /* Sélecteur de bâtiment pour pilotage */
+                        .pilot-building-selector {
+                                display: flex;
+                                gap: 0.75rem;
+                                padding: 1rem;
+                                background: rgba(0,0,0,0.2);
+                                border-radius: 12px;
+                                margin-bottom: 1rem;
+                                flex-wrap: wrap;
+                        }
+                        .pilot-building-btn {
+                                flex: 1;
+                                min-width: 150px;
+                                padding: 0.75rem 1rem;
+                                border: 2px solid rgba(147, 180, 255, 0.2);
+                                border-radius: 10px;
+                                background: rgba(30, 41, 59, 0.6);
+                                color: #9ca3af;
+                                cursor: pointer;
+                                transition: all 0.3s ease;
+                                display: flex;
+                                flex-direction: column;
+                                align-items: center;
+                                gap: 0.4rem;
+                                font-weight: 600;
+                        }
+                        .pilot-building-btn:hover {
+                                background: rgba(59, 130, 246, 0.2);
+                                border-color: rgba(59, 130, 246, 0.4);
+                                color: #e5e7eb;
+                        }
+                        .pilot-building-btn.active {
+                                background: linear-gradient(135deg, rgba(59, 130, 246, 0.3), rgba(147, 51, 234, 0.2));
+                                border-color: #3b82f6;
+                                color: #fff;
+                        }
+                        .pilot-badge {
+                                font-size: 0.65rem;
+                                padding: 0.2rem 0.5rem;
+                                border-radius: 999px;
+                                text-transform: uppercase;
+                                letter-spacing: 0.5px;
+                        }
+                        .pilot-badge.real {
+                                background: rgba(34, 197, 94, 0.2);
+                                color: #22c55e;
+                        }
+                        .pilot-badge.virtual {
+                                background: rgba(168, 85, 247, 0.2);
+                                color: #a855f7;
+                        }
+                        
+                        /* Grille des prises à piloter */
+                        .pilot-plugs-grid {
+                                display: grid;
+                                grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+                                gap: 1rem;
+                                padding: 1rem;
+                                background: rgba(0,0,0,0.15);
+                                border-radius: 12px;
+                                margin-bottom: 1rem;
+                        }
+                        .pilot-plug-card {
+                                background: linear-gradient(145deg, rgba(30, 41, 59, 0.8), rgba(15, 23, 42, 0.9));
+                                border: 1px solid rgba(147, 180, 255, 0.15);
+                                border-radius: 12px;
+                                padding: 1rem;
+                                display: flex;
+                                flex-direction: column;
+                                gap: 0.75rem;
+                                transition: all 0.3s ease;
+                        }
+                        .pilot-plug-card:hover {
+                                border-color: rgba(59, 130, 246, 0.4);
+                                transform: translateY(-2px);
+                        }
+                        .pilot-plug-card.virtual {
+                                border-left: 3px solid #a855f7;
+                        }
+                        .pilot-plug-card.on {
+                                border-color: rgba(34, 197, 94, 0.5);
+                                box-shadow: 0 0 15px rgba(34, 197, 94, 0.15);
+                        }
+                        .pilot-plug-header {
+                                display: flex;
+                                justify-content: space-between;
+                                align-items: center;
+                        }
+                        .pilot-plug-name {
+                                font-weight: 600;
+                                font-size: 0.95rem;
+                                color: #e5e7eb;
+                        }
+                        .pilot-plug-icon {
+                                font-size: 1.5rem;
+                        }
+                        .pilot-plug-desc {
+                                font-size: 0.75rem;
+                                color: #6b7280;
+                        }
+                        .pilot-plug-power {
+                                font-size: 1.3rem;
+                                font-weight: 700;
+                                color: #f59e0b;
+                        }
+                        .pilot-plug-power.off {
+                                color: #6b7280;
+                        }
+                        .pilot-plug-toggle {
+                                width: 100%;
+                                padding: 0.6rem;
+                                border: none;
+                                border-radius: 8px;
+                                font-weight: 600;
+                                cursor: pointer;
+                                transition: all 0.2s ease;
+                        }
+                        .pilot-plug-toggle.on {
+                                background: linear-gradient(135deg, #22c55e, #16a34a);
+                                color: white;
+                        }
+                        .pilot-plug-toggle.off {
+                                background: rgba(75, 85, 99, 0.6);
+                                color: #9ca3af;
+                        }
+                        .pilot-plug-toggle:hover {
+                                transform: scale(1.02);
+                                filter: brightness(1.1);
+                        }
+                        .pilot-plug-toggle:disabled {
+                                opacity: 0.5;
+                                cursor: not-allowed;
+                        }
+
+                        /* ===== SECTION FLUX ÉNERGÉTIQUES - FULL WIDTH ===== */
+                        .panel-energy-flows {
+                                                grid-column: 1 / -1;
+                                margin-top: 2rem;
+                        }
+                        .panel-energy-flows .panel-header {
+                                margin-bottom: 1.5rem;
+                        }
+                        .energy-flows-grid {
+                                display: flex;
+                                flex-direction: column;
+                                gap: 1.5rem;
+
+                        @media (max-width: 960px) {
+                                .redistribution-layout {
+                                        display: grid;
+                                        gap: 1.35rem;
+                                }
+
+                                .redistribution-charts .chart-grid {
+                                        grid-template-columns: 1fr;
+                                }
+                        }
+
+                        @media (max-width: 640px) {
+                                .redistribution-controls {
+                                        flex-direction: column;
+                                        align-items: stretch;
+                                        gap: 0.75rem;
+                                }
+
+                                .redistribution-toggle {
+                                        display: flex;
+                                        width: 100%;
+                                        justify-content: center;
+                                }
+
+                                .redistribution-status {
+                                        display: flex;
+                                        width: 100%;
+                                        justify-content: center;
+                                        text-align: center;
+                                }
+
+                                .redistribution-targets {
+                                        flex-direction: column;
+                                        align-items: stretch;
+                                        gap: 0.75rem;
+                                }
+
+                                .target-toggle {
+                                        width: 100%;
+                                        justify-content: space-between;
+                                }
+
+                                .redistribution-stats {
+                                        grid-template-columns: 1fr;
+                                        padding: 1rem;
+                                        gap: 0.85rem;
+                                }
+
+                                .stat-card {
+                                        padding: 0.95rem 1rem;
+                                        border-radius: 0.85rem;
+                                }
+
+                                .stat-card h4 {
+                                        font-size: 1rem;
+                                }
+
+                                .redistribution-charts .chart-grid {
+                                        grid-template-columns: 1fr;
+                                }
+
+                                .panel-redistribution canvas {
+                                        min-height: 240px;
+                                }
+
+                                .energy-flow-card {
+                                        padding: 1.35rem 1.4rem;
+                                }
+
+                                .energy-flow-chart {
+                                        padding: 0.9rem;
+                                        min-height: 230px;
+                                }
+
+                                .flow-summary {
+                                        grid-template-columns: 1fr;
+                                        gap: 0.8rem;
+                                }
+
+                                .flow-item {
+                                        padding: 0.75rem;
+                                }
+
+                                .plug-monitor-card {
+                                        padding: 1.35rem 1.45rem;
+                                }
+
+                                .plug-chart-container {
+                                        padding: 0.9rem;
+                                        min-height: 190px;
+                                }
+
+                                .plug-stats {
+                                        grid-template-columns: 1fr;
+                                        gap: 0.65rem;
+                                }
+                        }
+
+                        @media (max-width: 480px) {
+                                .redistribution-toggle {
+                                        padding: 0.65rem 1rem;
+                                        font-size: 0.92rem;
+                                }
+
+                                .redistribution-status {
+                                        font-size: 0.9rem;
+                                }
+
+                                .target-toggle {
+                                        padding: 0.55rem 0.85rem;
+                                }
+
+                                .energy-flow-card {
+                                        padding: 1.2rem 1.25rem;
+                                }
+
+                                .energy-flow-chart {
+                                        padding: 0.75rem;
+                                }
+
+                                .plug-monitor-card {
+                                        padding: 1.2rem 1.3rem;
+                                }
+
+                                .plug-chart-container {
+                                        padding: 0.75rem;
+                                }
+                        }
+                        }
+                        .energy-flow-card {
+                                position: relative;
+                                width: 100%;
+                                border-radius: 18px;
+                                padding: 1.6rem 1.8rem;
+                                border: 1px solid rgba(147, 180, 255, 0.16);
+                                background: linear-gradient(155deg, rgba(24, 34, 56, 0.9), rgba(8, 12, 22, 0.92));
+                                box-shadow: 0 22px 56px rgba(5, 12, 28, 0.52);
+                                overflow: hidden;
+                        }
+                        .energy-flow-card::before {
+                                content: "";
+                                position: absolute;
+                                inset: 0;
+                                border-radius: inherit;
+                                background: radial-gradient(circle at top left, rgba(127, 215, 255, 0.1), transparent 55%);
+                                opacity: 0.8;
+                                pointer-events: none;
+                        }
+                        .energy-flow-card > * {
+                                position: relative;
+                                z-index: 1;
+                        }
+                        .energy-flow-card header {
+                                margin-bottom: 1.1rem;
+                                padding-left: 1.2rem;
+                                border-left: 4px solid rgba(127, 215, 255, 0.45);
+                        }
+                        .energy-flow-card.gymnase header { border-left-color: #f7b84c; }
+                        .energy-flow-card.pharmacie header { border-left-color: #ff7b6b; }
+                        .energy-flow-card.banque header { border-left-color: #7fd7ff; }
+                        .energy-flow-card header h3 {
+                                font-size: 1.25rem;
+                                margin: 0;
+                                font-weight: 600;
+                                color: rgba(239, 244, 255, 0.95);
+                        }
+                        .energy-flow-content {
+                                display: flex;
+                                flex-direction: column;
+                                gap: 1.3rem;
+                        }
+                        .energy-flow-chart {
+                                width: 100%;
+                                min-height: 260px;
+                                max-height: 1200px;
+                                border-radius: 16px;
+                                padding: 1rem;
+                                background: linear-gradient(150deg, rgba(19, 28, 45, 0.65), rgba(11, 17, 28, 0.82));
+                                border: 1px solid rgba(147, 180, 255, 0.16);
+                                box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+                        }
+                        .flow-summary {
+                                display: grid;
+                                grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+                                gap: 0.9rem;
+                                background: linear-gradient(150deg, rgba(19, 28, 45, 0.85), rgba(10, 16, 27, 0.9));
+                                border-radius: 16px;
+                                padding: 1rem;
+                                border: 1px solid rgba(147, 180, 255, 0.14);
+                                box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+                        }
+                        .flow-item {
+                                background: rgba(255,255,255,0.05);
+                                border-radius: 12px;
+                                padding: 0.85rem;
+                                text-align: center;
+                                border: 1px solid rgba(147, 180, 255, 0.12);
+                                box-shadow: 0 12px 25px rgba(4, 12, 26, 0.35);
+                                transition: transform 0.2s ease, box-shadow 0.2s ease;
+                        }
+                        .flow-item:hover {
+                                transform: translateY(-3px);
+                                box-shadow: 0 18px 36px rgba(6, 15, 32, 0.5);
+                        }
+                        .flow-label {
+                                font-size: 0.78rem;
+                                color: rgba(181, 198, 223, 0.82);
+                                display: block;
+                                margin-bottom: 0.35rem;
+                                letter-spacing: 0.02em;
+                        }
+                        .flow-value {
+                                font-size: 1.25rem;
+                                font-weight: 700;
+                                color: rgba(242, 247, 255, 0.95);
+                        }
+                        .flow-item.production .flow-value { color: #37e8a3; }
+                        .flow-item.consumption .flow-value { color: #ff7b6b; }
+                        .flow-item.sent .flow-value { color: #f7b84c; }
+                        .flow-item.received .flow-value { color: #7fd7ff; }
+                        .flow-item.balance .flow-value { color: #c59cff; }
+                        .flow-item.coverage .flow-value { color: #3cf4b7; }
+
+                        /* ===== SECTION MONITORING PRISES ===== */
+                        .panel-plugs-monitoring {
+                                                grid-column: 1 / -1;
+                                margin-top: 2rem;
+                        }
+                        .plugs-monitoring-grid {
+                                display: flex;
+                                flex-direction: column;
+                                gap: 1rem;
+                                margin-top: 1rem;
+                        }
+                        .plug-monitor-card {
+                                position: relative;
+                                width: 100%;
+                                min-height: 280px;
+                                max-height: 2000px;
+                                border-radius: 18px;
+                                padding: 1.6rem 1.8rem;
+                                border: 1px solid rgba(147, 180, 255, 0.16);
+                                background: linear-gradient(150deg, rgba(24, 34, 56, 0.9), rgba(9, 14, 24, 0.92));
+                                box-shadow: 0 22px 58px rgba(5, 12, 28, 0.5);
+                                overflow: hidden;
+                        }
+                        .plug-monitor-card::before {
+                                content: "";
+                                position: absolute;
+                                inset: 0;
+                                border-radius: inherit;
+                                background: radial-gradient(circle at top left, rgba(127, 215, 255, 0.12), transparent 55%);
+                                opacity: 0.85;
+                                pointer-events: none;
+                        }
+                        .plug-monitor-card > * {
+                                position: relative;
+                                z-index: 1;
+                        }
+                        .plug-monitor-card header {
+                                display: flex;
+                                justify-content: space-between;
+                                align-items: center;
+                                margin-bottom: 1.1rem;
+                                padding-left: 1.25rem;
+                                border-left: 4px solid rgba(127, 215, 255, 0.45);
+                        }
+                        .plug-monitor-card.esp header { border-left-color: #f7b84c; }
+                        .plug-monitor-card.meross header { border-left-color: #37e8a3; }
+                        .plug-monitor-card.shelly header { border-left-color: #7fd7ff; }
+                        .plug-monitor-card.virtual header { border-left-color: #a855f7; }
+                        
+                        /* Sélecteur de bâtiment pour les prises */
+                        .building-selector {
+                                display: flex;
+                                align-items: center;
+                                gap: 0.75rem;
+                                margin-bottom: 1.5rem;
+                                padding: 1rem;
+                                background: rgba(30, 41, 59, 0.6);
+                                border-radius: 12px;
+                                flex-wrap: wrap;
+                        }
+                        .building-selector .selector-label {
+                                font-size: 0.9rem;
+                                color: #9ca3af;
+                                font-weight: 500;
+                        }
+                        .building-selector-btn {
+                                padding: 0.5rem 1rem;
+                                border: 1px solid #4b5563;
+                                border-radius: 8px;
+                                background: rgba(55, 65, 81, 0.5);
+                                color: #e5e7eb;
+                                font-size: 0.85rem;
+                                cursor: pointer;
+                                transition: all 0.2s ease;
+                        }
+                        .building-selector-btn:hover {
+                                background: rgba(75, 85, 99, 0.7);
+                                border-color: #6b7280;
+                        }
+                        .building-selector-btn.active {
+                                background: linear-gradient(135deg, #3b82f6, #2563eb);
+                                border-color: #60a5fa;
+                                color: white;
+                                font-weight: 600;
+                        }
+                        .building-selector .selector-info {
+                                margin-left: auto;
+                                font-size: 0.8rem;
+                                color: #22c55e;
+                                font-style: italic;
+                        }
+                        
+                        .plug-monitor-card header h3 {
+                                font-size: 1.05rem;
+                                margin: 0;
+                                color: rgba(239, 244, 255, 0.95);
+                                display: flex;
+                                align-items: center;
+                                gap: 0.55rem;
+                                letter-spacing: 0.01em;
+                        }
+                        .plug-status-badge {
+                                padding: 0.35rem 0.8rem;
+                                border-radius: 999px;
+                                font-size: 0.7rem;
+                                font-weight: 700;
+                                text-transform: uppercase;
+                                letter-spacing: 0.08em;
+                                border: 1px solid rgba(147, 180, 255, 0.24);
+                                box-shadow: 0 12px 28px rgba(5, 12, 28, 0.4);
+                        }
+                        .plug-status-badge.on { background: rgba(55, 232, 163, 0.18); color: #37e8a3; }
+                        .plug-status-badge.off { background: rgba(255, 123, 107, 0.18); color: #ff7b6b; }
+                        .plug-status-badge.offline { background: rgba(107, 114, 128, 0.18); color: #9ca3af; }
+                        .state-offline { color: #9ca3af !important; }
+                        .plug-monitor-content {
+                                display: flex;
+                                flex-direction: column;
+                                gap: 1.2rem;
+                        }
+                        .plug-chart-container {
+                                width: 100%;
+                                min-height: 200px;
+                                max-height: 2000px;
+                                border-radius: 16px;
+                                padding: 1rem;
+                                background: linear-gradient(150deg, rgba(19, 28, 45, 0.65), rgba(11, 17, 28, 0.82));
+                                border: 1px solid rgba(147, 180, 255, 0.14);
+                                box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+                        }
+                        .plug-stats {
+                                display: grid;
+                                grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+                                gap: 0.75rem;
+                        }
+                        .plug-stat {
+                                background: rgba(255,255,255,0.04);
+                                border-radius: 12px;
+                                padding: 0.7rem;
+                                text-align: center;
+                                border: 1px solid rgba(147, 180, 255, 0.12);
+                                box-shadow: 0 12px 26px rgba(4, 11, 24, 0.38);
+                        }
+                        .plug-stat-label {
+                                font-size: 0.7rem;
+                                color: rgba(181, 198, 223, 0.82);
+                                display: block;
+                                letter-spacing: 0.03em;
+                                text-transform: uppercase;
+                        }
+                        .plug-stat-value {
+                                font-size: 1.05rem;
+                                font-weight: 600;
+                                color: rgba(239, 244, 255, 0.95);
+                        }
+                        .plug-stat-value.power { color: #f7b84c; }
+                        .plug-stat-value.energy { color: #7fd7ff; }
+                        .plug-stat-value.state-on { color: #37e8a3; }
+                        .plug-stat-value.state-off { color: #ff7b6b; }
+                        
+                        @media (max-width: 800px) {
+                                .energy-flow-card,
+                                .plug-monitor-card {
+                                        padding: 1.4rem 1.3rem;
+                                }
+
+                                .flow-summary {
+                                        grid-template-columns: repeat(2, minmax(0, 1fr));
+                                }
+
+                                .plug-stats {
+                                        grid-template-columns: repeat(2, minmax(0, 1fr));
+                                }
+                        }
+
+                </style>
+        </head>
+        <body>
+                <!-- Bandeau d'avertissement -->
+                <div class="demo-banner" role="alert">
+                        <span>⚠️ <strong>Site de démonstration</strong> — La plupart des données affichées sont actuellement fictives ou simulées.</span>
+                </div>
+
+                <header class="topbar" role="banner">
+                        <div class="brand">
+                                <img src="Logo 1.png" alt="FreeSun" style="height: 40px; border-radius: 8px;" />
+                                <span>FreeSun</span>
+                        </div>
+                        <div class="user-section" style="display: flex; align-items: center; gap: 1rem;">
+                                <div class="status" id="mqtt-status" role="status" aria-live="polite">
+                                        Connexion MQTT : en attente…
+                                </div>
+                                <div class="user-info" id="user-info" style="display: flex; align-items: center; gap: 0.5rem; padding: 0.4rem 0.8rem; background: rgba(255,255,255,0.1); border-radius: 8px;">
+                                        <span style="font-size: 1.2rem;">👤</span>
+                                        <span id="user-display-name" style="color: #fff; font-size: 0.9rem;">-</span>
+                                </div>
+                                <button id="logout-btn" onclick="logout()" style="padding: 0.4rem 0.8rem; background: rgba(239, 68, 68, 0.2); border: 1px solid rgba(239, 68, 68, 0.4); border-radius: 8px; color: #fca5a5; cursor: pointer; font-size: 0.85rem; transition: all 0.2s ease;">
+                                        🚪 Déconnexion
+                                </button>
+                        </div>
+                </header>
+
+                <script>
+                        // Afficher le nom d'utilisateur
+                        if (window.currentUser) {
+                                document.getElementById('user-display-name').textContent = window.currentUser.display_name || window.currentUser.username;
+                        }
+                        
+                        // Fonction de déconnexion
+                        async function logout() {
+                                try {
+                                        await fetch('/api/auth/logout', { method: 'POST', credentials: 'include' });
+                                } catch (e) {
+                                        console.error('Erreur logout:', e);
+                                }
+                                window.location.href = '/api/auth/login-page';
+                        }
+                </script>
+
+                <main class="layout" role="main">
+                        <section class="panel panel-map" aria-label="Carte des habitations">
+                                <header class="panel-header">
+                                        <h1>Cartographie énergétique</h1>
+                                        <p>Visualisez la production solaire et la consommation par habitation.</p>
+                                </header>
+                                <div class="map-container" id="map" role="application" aria-label="Carte interactive"></div>
+                                <form class="filters" id="filters" autocomplete="off">
+                                        <label>
+                                                Site rapide
+                                                <select id="preset-site">
+                                                        <option value="">Choisir une habitation</option>
+                                                        <option value="site-001">Pharmacie Kennedy · 36 Bd John F Kennedy</option>
+                                                        <option value="site-002">Banque · 24 Rue de Zaporojie</option>
+                                                        <option value="site-003">Salle de sport · 6 Rue de Londres</option>
+                                                </select>
+                                        </label>
+                                        <label>
+                                                Type de bâtiment
+                                                <select name="buildingType" id="filter-building" disabled>
+                                                        <option value="none" selected>Aucune habitation choisie</option>
+                                                        <option value="all">Tous</option>
+                                                        <option value="pharmacy">Pharmacie</option>
+                                                        <option value="bank">Banque</option>
+                                                        <option value="gym">Salle de sport</option>
+                                                </select>
+                                        </label>
+                                        <label>
+                                                Statut énergétique
+                                                <select name="energyStatus" id="filter-status" disabled>
+                                                        <option value="none" selected>Aucune habitation choisie</option>
+                                                        <option value="all">Tous</option>
+                                                        <option value="surplus">Surproduction</option>
+                                                        <option value="balanced">Équilibre</option>
+                                                        <option value="deficit">Sous-production</option>
+                                                </select>
+                                        </label>
+                                        <button type="reset">Réinitialiser</button>
+                                </form>
+                        </section>
+
+                        <section id="section-charts" class="panel panel-charts" aria-label="Suivi énergétique">
+                                <header class="panel-header">
+                                        <h2>Suivi énergétique détaillé</h2>
+                                        <p>
+                                                Sélectionnez une habitation sur la carte pour analyser les données de consommation,
+                                                production et autoconsommation.
+                                        </p>
+                                </header>
+                                <div class="chart-grid">
+                                        <article class="card" aria-live="polite">
+                                                <header>
+                                                        <h3>Production vs consommation</h3>
+                                                </header>
+                                                <canvas id="chart-production" aria-label="Courbe production et consommation"></canvas>
+                                                <footer id="selected-site-summary" class="card-footer"></footer>
+                                        </article>
+                                        <article class="card" aria-live="polite">
+                                                <header>
+                                                        <h3>Autoconsommation et stockage</h3>
+                                                </header>
+                                                <canvas id="chart-autonomy" aria-label="Autoconsommation et stockage"></canvas>
+                                                <footer class="card-footer" id="storage-summary"></footer>
+                                        </article>
+                                </div>
+                        </section>
+
+                        <!-- Section Pilotage Automatique des Prises -->
+                        <section id="section-auto-pilot" class="panel panel-auto-pilot" aria-label="Pilotage automatique des prises">
+                                <header class="panel-header">
+                                        <h2>🤖 Pilotage intelligent des prises</h2>
+                                        <p>Gérez automatiquement les prises en fonction de la production et consommation énergétique.</p>
+                                </header>
+                                
+                                <!-- Sélecteur de bâtiment pour pilotage -->
+                                <div class="pilot-building-selector">
+                                        <button class="pilot-building-btn active" data-building="pharmacie" onclick="selectPilotBuilding('pharmacie')">
+                                                💊 Pharmacie
+                                                <span class="pilot-badge real">Prises réelles</span>
+                                        </button>
+                                        <button class="pilot-building-btn" data-building="banque" onclick="selectPilotBuilding('banque')">
+                                                🏦 Banque
+                                                <span class="pilot-badge virtual">Prises virtuelles</span>
+                                        </button>
+                                        <button class="pilot-building-btn" data-building="gymnase" onclick="selectPilotBuilding('gymnase')">
+                                                🏋️ Gymnase
+                                                <span class="pilot-badge virtual">Prises virtuelles</span>
+                                        </button>
+                                </div>
+                                
+                                <div class="auto-pilot-content">
+                                        <div class="auto-pilot-switch">
+                                                <div class="mode-switch" id="auto-pilot-switch" role="switch" aria-checked="false" tabindex="0">
+                                                        <div class="mode-switch-labels">
+                                                                <span>MANUEL</span>
+                                                                <span>AUTO</span>
+                                                        </div>
+                                                        <div class="mode-switch-slider"></div>
+                                                </div>
+                                                <div class="auto-pilot-status" id="auto-pilot-status">
+                                                        <span class="status-dot"></span>
+                                                        <span class="status-text">Mode manuel</span>
+                                                </div>
+                                        </div>
+                                        <div class="auto-pilot-info">
+                                                <div class="auto-pilot-stat">
+                                                        <span class="label">Dernière vérification</span>
+                                                        <span class="value" id="auto-pilot-last-check">--</span>
+                                                </div>
+                                                <div class="auto-pilot-stat">
+                                                        <span class="label">Prises gérées</span>
+                                                        <span class="value" id="auto-pilot-managed-count">6</span>
+                                                </div>
+                                                <div class="auto-pilot-stat">
+                                                        <span class="label">Actions auto (24h)</span>
+                                                        <span class="value" id="auto-pilot-actions-count">0</span>
+                                                </div>
+                                        </div>
+                                </div>
+                                
+                                <!-- Grille des prises à piloter -->
+                                <div class="pilot-plugs-grid" id="pilot-plugs-grid">
+                                        <!-- Généré dynamiquement par JS -->
+                                </div>
+                                
+                                <div class="auto-pilot-log" id="auto-pilot-log">
+                                        <div class="log-entry">
+                                                <span class="log-time">--:--</span>
+                                                <span>En attente d'activation du mode automatique...</span>
+                                        </div>
+                                </div>
+                        </section>
+
+                        <section id="section-redistribution" class="panel panel-redistribution" aria-label="Redistribution du surplus du gymnase">
+                                <div class="redistribution-layout">
+                                        <div class="redistribution-info">
+                                                <header class="panel-header">
+                                                        <h2>Redistribution du surplus</h2>
+                                                        <p>Répartissez la surproduction du gymnase entre la Pharmacie et la Banque.</p>
+                                                        <div class="redistribution-controls">
+                                                                <button type="button" id="redistribution-toggle" class="redistribution-toggle" data-enabled="false">
+                                                                        Activer la redistribution
+                                                                </button>
+                                                                <span id="redistribution-status" class="redistribution-status" aria-live="polite">Redistribution désactivée</span>
+                                                        </div>
+                                                        <div class="redistribution-targets">
+                                                                <label class="target-toggle">
+                                                                        <input type="checkbox" id="redistribution-pharmacy" checked>
+                                                                        <span class="target-label">→ Pharmacie</span>
+                                                                </label>
+                                                                <label class="target-toggle">
+                                                                        <input type="checkbox" id="redistribution-bank" checked>
+                                                                        <span class="target-label">→ Banque</span>
+                                                                </label>
+                                                        </div>
+                                                </header>
+                                        </div>
+                                        <div class="redistribution-stats">
+                                                <div class="stat-card gymnase">
+                                                        <h4>🏋️ Gymnase</h4>
+                                                        <div class="stat-values">
+                                                                <span class="prod">Prod: <strong id="gym-prod">0</strong> W</span>
+                                                                <span class="conso">Conso: <strong id="gym-conso">0</strong> W</span>
+                                                                <span class="surplus">Surplus: <strong id="gym-surplus">0</strong> W</span>
+                                                        </div>
+                                                </div>
+                                                <div class="stat-card pharmacie">
+                                                        <h4>💊 Pharmacie</h4>
+                                                        <div class="stat-values">
+                                                                <span class="conso">Conso: <strong id="pharma-conso">0</strong> W</span>
+                                                                <span class="received">Reçu: <strong id="pharma-received">0</strong> W</span>
+                                                        </div>
+                                                </div>
+                                                <div class="stat-card banque">
+                                                        <h4>🏦 Banque</h4>
+                                                        <div class="stat-values">
+                                                                <span class="prod">Prod: <strong id="bank-prod">0</strong> W</span>
+                                                                <span class="conso">Conso: <strong id="bank-conso">0</strong> W</span>
+                                                                <span class="received">Reçu: <strong id="bank-received">0</strong> W</span>
+                                                        </div>
+                                                </div>
+                                        </div>
+                                        <div class="redistribution-charts">
+                                                <div class="chart-grid">
+                                                        <article class="card" aria-live="polite">
+                                                                <header>
+                                                                        <h3>Surplus du gymnase distribué</h3>
+                                                                </header>
+                                                                <canvas id="chart-redistribution-gym" aria-label="Flux envoyés depuis le gymnase"></canvas>
+                                                        </article>
+                                                        <article class="card" aria-live="polite">
+                                                                <header>
+                                                                        <h3>Bilan énergétique</h3>
+                                                                </header>
+                                                                <canvas id="chart-redistribution-recipients" aria-label="Énergie reçue par la Pharmacie et la Banque"></canvas>
+                                                        </article>
+                                                </div>
+                                        </div>
+                                </div>
+                        </section>
+
+
+                        <!-- Section Bilan énergétique par bâtiment - FULL WIDTH -->
+                        <section id="section-energy-flows" class="panel panel-energy-flows" aria-label="Flux énergétiques globaux">
+                                <header class="panel-header">
+                                        <h2>Bilan énergétique par bâtiment</h2>
+                                        <p>Vue complète des flux d'énergie pour chaque bâtiment du réseau.</p>
+                                </header>
+                                <div class="energy-flows-grid">
+                                        <!-- Gymnase -->
+                                        <article class="card energy-flow-card gymnase">
+                                                <header><h3>🏋️ Gymnase (Producteur principal)</h3></header>
+                                                <div class="energy-flow-content">
+                                                        <div class="energy-flow-chart">
+                                                                <canvas id="chart-flow-gymnase"></canvas>
+                                                        </div>
+                                                        <div class="flow-summary">
+                                                                <div class="flow-item production">
+                                                                        <span class="flow-label">⚡ Production</span>
+                                                                        <span class="flow-value" id="flow-gym-prod">0 W</span>
+                                                                </div>
+                                                                <div class="flow-item consumption">
+                                                                        <span class="flow-label">🔌 Consommation</span>
+                                                                        <span class="flow-value" id="flow-gym-conso">0 W</span>
+                                                                </div>
+                                                                <div class="flow-item sent">
+                                                                        <span class="flow-label">📤 Envoyé</span>
+                                                                        <span class="flow-value" id="flow-gym-sent">0 W</span>
+                                                                </div>
+                                                                <div class="flow-item balance">
+                                                                        <span class="flow-label">📊 Bilan</span>
+                                                                        <span class="flow-value" id="flow-gym-balance">0 W</span>
+                                                                </div>
+                                                        </div>
+                                                </div>
+                                        </article>
+                                        
+                                        <!-- Pharmacie -->
+                                        <article class="card energy-flow-card pharmacie">
+                                                <header><h3>💊 Pharmacie (Consommateur)</h3></header>
+                                                <div class="energy-flow-content">
+                                                        <div class="energy-flow-chart">
+                                                                <canvas id="chart-flow-pharmacie"></canvas>
+                                                        </div>
+                                                        <div class="flow-summary">
+                                                                <div class="flow-item production">
+                                                                        <span class="flow-label">⚡ Production</span>
+                                                                        <span class="flow-value" id="flow-pharma-prod">0 W</span>
+                                                                </div>
+                                                                <div class="flow-item consumption">
+                                                                        <span class="flow-label">🔌 Consommation</span>
+                                                                        <span class="flow-value" id="flow-pharma-conso">0 W</span>
+                                                                </div>
+                                                                <div class="flow-item received">
+                                                                        <span class="flow-label">📥 Reçu</span>
+                                                                        <span class="flow-value" id="flow-pharma-received">0 W</span>
+                                                                </div>
+                                                                <div class="flow-item coverage">
+                                                                        <span class="flow-label">✅ Couverture</span>
+                                                                        <span class="flow-value" id="flow-pharma-coverage">0%</span>
+                                                                </div>
+                                                        </div>
+                                                </div>
+                                        </article>
+                                        
+                                        <!-- Banque -->
+                                        <article class="card energy-flow-card banque">
+                                                <header><h3>🏦 Banque (Mixte)</h3></header>
+                                                <div class="energy-flow-content">
+                                                        <div class="energy-flow-chart">
+                                                                <canvas id="chart-flow-banque"></canvas>
+                                                        </div>
+                                                        <div class="flow-summary">
+                                                                <div class="flow-item production">
+                                                                        <span class="flow-label">⚡ Production</span>
+                                                                        <span class="flow-value" id="flow-bank-prod">0 W</span>
+                                                                </div>
+                                                                <div class="flow-item consumption">
+                                                                        <span class="flow-label">🔌 Consommation</span>
+                                                                        <span class="flow-value" id="flow-bank-conso">0 W</span>
+                                                                </div>
+                                                                <div class="flow-item received">
+                                                                        <span class="flow-label">📥 Reçu</span>
+                                                                        <span class="flow-value" id="flow-bank-received">0 W</span>
+                                                                </div>
+                                                                <div class="flow-item coverage">
+                                                                        <span class="flow-label">✅ Couverture</span>
+                                                                        <span class="flow-value" id="flow-bank-coverage">0%</span>
+                                                                </div>
+                                                        </div>
+                                                </div>
+                                        </article>
+                                </div>
+                        </section>
+
+                        <section id="section-community" class="panel panel-community" aria-label="Autoconsommation collective">
+                                <header class="panel-header">
+                                        <h2>Partage et stockage d'énergie</h2>
+                                        <p>Répartissez intelligemment le surplus énergétique et suivez la production d'hydrogène.</p>
+                                </header>
+                                <div class="community-grid">
+                                        <article class="card">
+                                                <header>
+                                                        <h3>Flux énergétiques communautaires</h3>
+                                                </header>
+                                                <table class="flow-table" aria-describedby="community-flow-caption">
+                                                        <caption id="community-flow-caption">Surplus redistribué entre habitations</caption>
+                                                        <thead>
+                                                                <tr>
+                                                                        <th scope="col">Source</th>
+                                                                        <th scope="col">Destinataire</th>
+                                                                        <th scope="col">Puissance (kW)</th>
+                                                                        <th scope="col">État</th>
+                                                                </tr>
+                                                        </thead>
+                                                        <tbody id="community-flows"></tbody>
+                                                </table>
+                                        </article>
+                                        <article class="card">
+                                                <header>
+                                                        <h3>Stockage hydrogène</h3>
+                                                </header>
+                                                <div class="hydrogen" id="hydrogen-status" aria-live="polite"></div>
+                                        </article>
+                                </div>
+                        </section>
+
+                        <section class="panel panel-insights" aria-label="Informations et alertes">
+                                <header class="panel-header">
+                                        <h2>Alertes personnalisées &amp; ressources</h2>
+                                </header>
+                                <div class="insights-grid">
+                                        <article class="card" aria-live="polite">
+                                                <header>
+                                                        <h3>Alertes en temps réel</h3>
+                                                </header>
+                                                <ul class="alerts" id="alert-list" role="list"></ul>
+                                        </article>
+                                </div>
+                        </section>
+                </main>
+
+                <footer class="footnote" role="contentinfo">
+                        <p>
+                                Données recueillies via MQTT sur réseau local sécurisé. Implémenter TLS/SSL et authentification
+                                forte pour protéger les utilisateurs.
+                        </p>
+                </footer>
+        </body>
+</html>

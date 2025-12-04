@@ -1,0 +1,17 @@
+[Unit]
+Description=SAE Solaire API Backend
+After=network.target mysql.service mosquitto.service
+Wants=mysql.service mosquitto.service
+
+[Service]
+Type=simple
+User=yanis
+Group=yanis
+WorkingDirectory=/home/yanis/sae_api
+ExecStart=/usr/bin/python3 -m uvicorn main:app --host 0.0.0.0 --port 8000
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target
