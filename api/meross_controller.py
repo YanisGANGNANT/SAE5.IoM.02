@@ -57,11 +57,27 @@ class MerossController:
             logger.error(f"Erreur de parsing JSON: {e}")
             return False
     
-    async def connect(self) -> bool:
+    async def connect(self, force: bool = False) -> bool:
         """Établit la connexion au cloud Meross."""
         async with self._lock:
-            if self.connected and self.manager:
+            # Si force=True ou si on est connecté mais sans devices, on reconnecte
+            if self.connected and self.manager and len(self.devices) > 0 and not force:
+                logger.info("Meross déjà connecté avec des devices")
                 return True
+            
+            # Si on est "connecté" mais sans devices, on déconnecte d'abord
+            if self.connected and len(self.devices) == 0:
+                logger.info("Meross connecté mais sans devices, reconnexion...")
+                try:
+                    if self.manager:
+                        self.manager.close()
+                    if self.http_client:
+                        await self.http_client.async_logout()
+                except:
+                    pass
+                self.connected = False
+                self.manager = None
+                self.http_client = None
             
             if not self.config:
                 if not self.load_config():
